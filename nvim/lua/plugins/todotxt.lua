@@ -1,8 +1,12 @@
 return {
   "phrmendes/todotxt.nvim",
   cmd = { "TodoTxt", "DoneTxt" },
-  opts = {
-    todotxt = "/jwrFs/Notes/todo.txt",
-    donetxt = "/jwrFs/Notes/done.txt",
-  },
+  opts = function()
+    local tasks = require("jwrfs").dir("Tasks")
+
+    return {
+      todotxt = tasks .. "/todo.txt",
+      donetxt = tasks .. "/done.txt",
+    }
+  end,
 }

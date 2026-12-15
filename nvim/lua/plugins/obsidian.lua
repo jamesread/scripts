@@ -24,7 +24,7 @@ return {
 			workspaces = {
 				{
 					name = "jwrFs",
-					path = "/jwrFs/Notes",
+					path = function() return require("jwrfs").dir("Notes") end,
 				},
 			},
 
