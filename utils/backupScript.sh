@@ -131,6 +131,9 @@ function init() {
 	RETENTION_DAYS=${RETENTION_DAYS:-14}
 	MIN_BACKUPS_TO_KEEP=${MIN_BACKUPS_TO_KEEP:-14}
 	MIN_FREE_KB=${MIN_FREE_KB:-1048576}
+	# Pulled remotes: 0 for both keeps every package (the default).
+	REMOTE_KEEP_DAILY=${REMOTE_KEEP_DAILY:-0}
+	REMOTE_KEEP_MONTHLY=${REMOTE_KEEP_MONTHLY:-0}
 
 	if [ -z "${PATH_RUNNER:-}" ]; then
 		PATH_RUNNER=$DIR_CONFIG/runner.sh
@@ -380,6 +383,49 @@ function bkpRemoteSelectLatestPerDay() {
 	done
 }
 
+# Prune pulled backups in one remote's directory. Keeps the newest
+# REMOTE_KEEP_DAILY packages, plus the newest package of each of the newest
+# REMOTE_KEEP_MONTHLY months. Counts packages, not calendar days, so a remote
+# that stops sending keeps its history. Does nothing while both are 0.
+# @param $1 Local directory holding one remote's backups
+function bkpRemotePrune() {
+	local dest=$1
+	local -a dirs=()
+	local -A keep=() month_seen=()
+	local dir name month i months=0
+
+	if (( REMOTE_KEEP_DAILY <= 0 && REMOTE_KEEP_MONTHLY <= 0 )); then
+		return 0
+	fi
+
+	# Newest first; the timestamp is the sortable tail of each name.
+	mapfile -t dirs < <(find "$dest" -mindepth 1 -maxdepth 1 -type d -name '*.backup.*' -printf '%f\n' \
+		| grep -E '\.backup\.[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$' \
+		| awk '{ print substr($0, length($0) - 16) " " $0 }' | sort -r | cut -d' ' -f2-)
+
+	for (( i = 0; i < ${#dirs[@]}; i++ )); do
+		name=${dirs[$i]}
+		if (( i < REMOTE_KEEP_DAILY )); then
+			keep[$name]=1
+		fi
+		month=${name: -17:7}
+		if [[ -z "${month_seen[$month]:-}" ]] && (( months < REMOTE_KEEP_MONTHLY )); then
+			month_seen[$month]=1
+			keep[$name]=1
+			((months++)) || true
+		fi
+	done
+
+	for name in "${dirs[@]}"; do
+		if [[ -z "${keep[$name]:-}" ]]; then
+			logDebug "Pruning remote backup: $dest/$name"
+			rm -rf "${dest:?}/${name:?}"
+		fi
+	done
+
+	logDebug "Remote prune of $dest kept ${#keep[@]} of ${#dirs[@]} backup(s)"
+}
+
 # @param $1 Remote host (e.g. user@host or host)
 # @param $2 Remote package directory (optional, default: /var/backups/backupScript/packages)
 function bkpRemote() {
@@ -470,6 +516,8 @@ function bkpRemote() {
 		fi
 	done
 
+	bkpRemotePrune "$dest"
+
 	logInfo "Remote backup pull completed for $host_key"
 }
 
@@ -530,9 +578,12 @@ not blocked by remote failures:
       HOST is user@host or host. REMOTE_PATH defaults to
       /var/backups/backupScript/packages.
       Stores under PATH_BACKUP_REMOTE/HOST/ — one subdirectory per remote.
-      Syncs the latest archive per calendar day only; does not delete local
-      copies when the origin rotates. Alerts if the remote is unreachable,
-      has no backups, or is missing today's backup (UTC date).
+      Syncs the latest archive per calendar day only. Alerts if the remote is
+      unreachable, has no backups, or is missing today's backup (UTC date).
+      Local copies are kept forever unless REMOTE_KEEP_DAILY or
+      REMOTE_KEEP_MONTHLY is set in config.sh: after a successful pull, the
+      newest REMOTE_KEEP_DAILY packages and the newest package of each of the
+      newest REMOTE_KEEP_MONTHLY months are kept, the rest deleted.
 
 Example runner.sh:
 
