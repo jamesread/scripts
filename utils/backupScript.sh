@@ -121,6 +121,7 @@ function init() {
 	fi
 
 	requireCommand tar
+	requireCommand bzip2
 	requireCommand rsync
 	requireCommand logger
 	requireCommand sha256sum
@@ -195,8 +196,10 @@ function package() {
 
 	mkdir -p "$backup_dir"
 	PACKAGE_TMP="$backup_dir/.${archive_name}.tmp"
-	tar cavf "$PACKAGE_TMP" .
-	tar tf "$PACKAGE_TMP" >/dev/null
+	# Compress explicitly: tar -a would pick compression from the .tmp suffix
+	# (none), leaving a plain tar named .bz2. tar tjf checks it really is bzip2.
+	tar cjvf "$PACKAGE_TMP" .
+	tar tjf "$PACKAGE_TMP" >/dev/null
 	mv -f "$PACKAGE_TMP" "$archive_path"
 	PACKAGE_TMP=""
 
